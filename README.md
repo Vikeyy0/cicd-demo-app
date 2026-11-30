@@ -112,3 +112,80 @@ Freelance Software & Systems Developer | Technical Writer
 ## 📚 License
 
 This project is licensed under the MIT License – see the `LICENSE` file for details.
+## Лабораторная работа: Jenkins, Docker, Ansible
+
+Приложение использует функции калькулятора и принимает HTTP-запросы.
+Jenkins, Docker и Ansible работают на одном компьютере с Linux.
+
+### Подготовка и проверки
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-ci.txt
+.venv/bin/ansible-galaxy collection install -r ansible/requirements.yml
+
+.venv/bin/flake8 src tests
+.venv/bin/coverage run --source=src -m unittest discover -s tests -v
+.venv/bin/coverage xml -o coverage.xml
+.venv/bin/coverage report -m
+```
+
+### Сборка и локальный запуск
+
+```bash
+docker build -t student-app:manual .
+
+.venv/bin/ansible-playbook -i localhost, ansible/deploy.yml --syntax-check -e "app_image=student-app:manual app_port=18080"
+
+.venv/bin/ansible-playbook -i localhost, ansible/deploy.yml -e "app_image=student-app:manual app_port=18080"
+```
+
+Проверка приложения:
+
+```bash
+curl --fail http://127.0.0.1:18080/health
+curl --fail "http://127.0.0.1:18080/add?a=2&b=3"
+```
+
+Ожидаемые ответы: {"status":"ok"} и {"result":5}.
+Неверные числа в /add возвращают HTTP 400.
+
+### Jenkins
+
+Нужно создать Job типа Pipeline, выбрать Pipeline script
+и вставить содержимое Jenkinsfile.
+
+Параметры:
+- REPO_URL — адрес собственного Fork.
+- GIT_BRANCH — ветка, по умолчанию master.
+- RUN_TESTS — запуск тестов, по умолчанию true.
+- DEPLOY — локальный деплой, по умолчанию false.
+- APP_PORT — порт приложения, по умолчанию 18080.
+
+Стадии: Checkout, Validate, Lint, Test, Build Image, Deploy, Verify.
+При ошибке проверки сборка образа и деплой не выполняются.
+DEPLOY=true разрешён только при RUN_TESTS=true.
+
+Образ получает тег student-app:НОМЕР_СБОРКИ-КОРОТКИЙ_SHA.
+Результат сборки и доступные отчёты сохраняются в Jenkins Artifacts.
+
+### Как работает Ansible
+
+Ansible выполняет задачи локально и обращается к Docker
+через /var/run/docker.sock. Поэтому SSH здесь не нужен.
+Контейнер называется student-app и доступен на 127.0.0.1:18080.
+
+Для проверки идемпотентности нужно повторить запуск плейбука
+с тем же образом и портом. Ожидается changed=0.
+ID контейнера и время StartedAt должны остаться прежними:
+
+```bash
+docker inspect --format '{{.Id}} {{.State.StartedAt}}' student-app
+```
+
+### Остановка и удаление учебного контейнера
+
+```bash
+docker stop student-app
+docker rm student-app
+```
